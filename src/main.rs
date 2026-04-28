@@ -123,22 +123,34 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // TODO: Uncomment the lines below to pass the first stage
     if let Some(tool_calls) = response["choices"][0]["message"]["tool_calls"].as_array() {
-        for tool_call_value in tool_calls {
-            eprintln!("invoking: {}", tool_call_value);
-            let tool_call = serde_json::from_value::<ToolCall>(tool_call_value.clone())?;
-            let result = handle_tool_call(&tool_call)?;
-            match result {
-                ToolCallResult::ReadFileToolCallResult { content } => {
-                    println!("{}", content)
+        if tool_calls.len() > 0  {
+            for tool_call_value in tool_calls {
+                eprintln!("invoking: {}", tool_call_value);
+                let tool_call = serde_json::from_value::<ToolCall>(tool_call_value.clone())?;
+                let result = handle_tool_call(&tool_call)?;
+                match result {
+                    ToolCallResult::ReadFileToolCallResult { content } => {
+                        println!("{}", content)
+                    }
                 }
             }
-        }    
+        } else {
+            print_content(&response);
+        }
+    } else {
+        print_content(&response);
     }
     // if let Some(content) = response["choices"][0]["message"]["content"].as_str() {
     //     println!("{}", content);
     // }
 
     Ok(())
+}
+
+fn print_content(response: &Value) {
+    if let Some(content) = response["choices"][0]["messages"]["content"].as_str() {
+        println!("{}", content);
+    }
 }
 
 fn handle_tool_call(tool_call: &ToolCall) -> Result<ToolCallResult, Box<dyn std::error::Error>> {
