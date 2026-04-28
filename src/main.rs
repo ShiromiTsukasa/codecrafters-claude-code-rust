@@ -1,11 +1,9 @@
 use async_openai::{Client, config::OpenAIConfig};
 use clap::Parser;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize};
 use serde_json::{Value, json};
 use std::{
     env,
-    ffi::OsString,
-    path::{Display, Path},
     process::{self, Command},
 };
 
@@ -57,18 +55,6 @@ enum ToolCallResult {
     WriteFileToolCallResult { file_name: String },
     ExecBashCmdToolCallResult { stdout: String, stderr: String },
 }
-
-// impl Serialize for ToolCallResult {
-//     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-//     where
-//         S: serde::Serializer,
-//     {
-//         match self {
-//             Self::ReadFileToolCallResult { content } => serializer.serialize_str(content),
-//             Self::WriteFileToolCallResult { file_name, file_bytes} => serializer.serialize_str(format!("Written to {file_name} ({file_bytes} bytes)").as_str()),
-//         }
-//     }
-// }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -164,29 +150,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 }
                             ]}
                         }
-                    // {
-                    //     "type": "function",
-                    //     "function": {
-                    //         "name": "read_file",
-                    //         "description": "Read and return the contents of a file",
-                    //         "parameters": {
-                    //             "type": "object",
-                    //             "properties": {
-                    //                 "file_path": {
-                    //                     "type": "string",
-                    //                     "description": "The path of the file to read",
-                    //                 }
-                    //             },
-                    //             "required": ["file_path"]
-                    //         },
-                    //     }
-                    // },
-                    // {
-                    //     "type": "function",
-                    //     "function": {
-
-                    //     }
-                    // }
                 ]
             }))
             .await?;
@@ -232,9 +195,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         }
-        // if let Some(content) = response["choices"][0]["message"]["content"].as_str() {
-        //     println!("{}", content);
-        // }
     }
 
     Ok(())
