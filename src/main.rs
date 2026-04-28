@@ -203,7 +203,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     },
                     ToolCallResult::WriteFileToolCallResult { file_name } => {
                         messages.push(json!({
-                            "rool": "tool",
+                            "role": "tool",
                             "tool_call_id": tool_call.id,
                             "content": format!("Written to {file_name}")
                         }))
