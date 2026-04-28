@@ -2,7 +2,7 @@ use async_openai::{Client, config::OpenAIConfig};
 use clap::Parser;
 use serde_json::{Value, json};
 use serde::{Serialize, Deserialize};
-use std::{env, ffi::OsString, path::Path, process};
+use std::{env, ffi::OsString, path::{Display, Path}, process};
 
 #[derive(Parser)]
 #[command(author, version, about)]
@@ -26,14 +26,25 @@ struct ToolCallFunction {
 
 #[derive(Deserialize)]
 struct ReadFileToolCallArgument {
-    file_path: OsString,
+    file_path: String,
 }
 
-#[derive(Serialize)]
 enum ToolCallResult {
     ReadFileToolCallResult {
         content: String
     },
+}
+
+impl Serialize for ToolCallResult {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer {
+        match self {
+            Self::ReadFileToolCallResult { content } => {
+                serializer.serialize_str(content)
+            }
+        }
+    }
 }
 
 #[tokio::main]
@@ -48,6 +59,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         process::exit(1);
     });
 
+    let model = env::var("OPENROUTER_MODEL").unwrap_or_else(|_| {
+        "anthropic/claude-haiku-4.5".to_string()
+    });
+
     let config = OpenAIConfig::new()
         .with_api_base(base_url)
         .with_api_key(api_key);
@@ -60,11 +75,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .create_byot(json!({
             "messages": [
                 {
+                    "role": "system",
+                    "content": r#"All tool calls must be in the following form:
+{
+    "id": string,
+    "type": "function",
+    "function": {
+        "name": string,
+        "arguments": <json-encoded string of arguments>
+    }
+}"#
+                },
+                {
                     "role": "user",
                     "content": args.prompt
                 }
             ],
-            "model": "anthropic/claude-haiku-4.5",
+            "using_openai_tools": true,
+            // "model": "anthropic/claude-haiku-4.5",
+            "model": model,
             "tools": [
                 {
                     "type": "function",
@@ -90,13 +119,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // You can use print statements as follows for debugging, they'll be visible when running tests.
     eprintln!("Logs from your program will appear here!");
 
+    eprintln!("{}", response);
+
     // TODO: Uncomment the lines below to pass the first stage
-    if let Some(tool_calls) = response["choices"][0]["tool_calls"].as_array() {
+    if let Some(tool_calls) = response["choices"][0]["message"]["tool_calls"].as_array() {
         for tool_call_value in tool_calls {
-            if let Some(tool_call_str) = tool_call_value.as_str() {
-                let tool_call = serde_json::from_str::<ToolCall>(tool_call_str)?;
-                let result = handle_tool_call(&tool_call)?;
-                println!("{}", serde_json::to_string(&result)?);
+            eprintln!("invoking: {}", tool_call_value);
+            let tool_call = serde_json::from_value::<ToolCall>(tool_call_value.clone())?;
+            let result = handle_tool_call(&tool_call)?;
+            match result {
+                ToolCallResult::ReadFileToolCallResult { content } => {
+                    println!("{}", content)
+                }
             }
         }    
     }
