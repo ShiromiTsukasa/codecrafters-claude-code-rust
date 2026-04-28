@@ -6,7 +6,7 @@ use std::{
     env,
     ffi::OsString,
     path::{Display, Path},
-    process,
+    process::{self, Command},
 };
 
 use crate::tool_spec::{
@@ -47,9 +47,15 @@ struct WriteFileToolCallArgument {
     content: String,
 }
 
+#[derive(Deserialize)]
+struct ExecBashCmdToolCallArgument {
+    command: String,
+}
+
 enum ToolCallResult {
     ReadFileToolCallResult { content: String },
-    WriteFileToolCallResult { file_name: String},
+    WriteFileToolCallResult { file_name: String },
+    ExecBashCmdToolCallResult { stdout: String, stderr: String },
 }
 
 // impl Serialize for ToolCallResult {
@@ -144,8 +150,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 r#type: JsonType::String,
                                 required: true,
                             },
-                        ] }
-                    }
+                            ] },
+                        },
+                        ToolSpecification::Function {
+                            name: "exec_bash_cmd".to_string(),
+                            description: "Execute a bash shell command".to_string(),
+                            parameters: FunctionToolSpecificationParameters {params: vec![
+                                FunctionToolSpecificationParameter {
+                                    name: "command".to_string(),
+                                    description: "The command to execute".to_string(),
+                                    r#type: JsonType::String,
+                                    required: true,
+                                }
+                            ]}
+                        }
                     // {
                     //     "type": "function",
                     //     "function": {
@@ -200,14 +218,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             "tool_call_id": tool_call.id,
                             "content": content
                         }));
-                    },
-                    ToolCallResult::WriteFileToolCallResult { file_name } => {
-                        messages.push(json!({
-                            "role": "tool",
-                            "tool_call_id": tool_call.id,
-                            "content": format!("Written to {file_name}")
-                        }))
                     }
+                    ToolCallResult::WriteFileToolCallResult { file_name } => messages.push(json!({
+                        "role": "tool",
+                        "tool_call_id": tool_call.id,
+                        "content": format!("Written to {file_name}")
+                    })),
+                    ToolCallResult::ExecBashCmdToolCallResult { stdout, stderr } => messages.push(json!({
+                        "role": "tool",
+                        "tool_call_id": tool_call.id,
+                        "content": format!("Stdout:\r\n{stdout}\r\n\r\nStderr:\r\n{stderr}")
+                    }))
                 }
             }
         }
@@ -234,9 +255,20 @@ fn handle_tool_call(tool_call: &ToolCall) -> Result<ToolCallResult, Box<dyn std:
             return Ok(ToolCallResult::ReadFileToolCallResult { content });
         }
         "write_file" => {
-            let args = serde_json::from_str::<WriteFileToolCallArgument>(&tool_call.function.arguments)?;
+            let args =
+                serde_json::from_str::<WriteFileToolCallArgument>(&tool_call.function.arguments)?;
             std::fs::write(&args.file_path, &args.content)?;
-            Ok(ToolCallResult::WriteFileToolCallResult { file_name: args.file_path })
+            Ok(ToolCallResult::WriteFileToolCallResult {
+                file_name: args.file_path,
+            })
+        }
+        "exec_bash_cmd" => {
+            let args = serde_json::from_str::<ExecBashCmdToolCallArgument>(&tool_call.function.arguments)?;
+            let cmd = Command::new("/bin/bash").args(vec![
+                "-c",
+                &args.command
+            ]).output().expect("to not fail");
+            Ok(ToolCallResult::ExecBashCmdToolCallResult { stdout: String::from_utf8(cmd.stdout)?, stderr: String::from_utf8(cmd.stderr)? })
         }
         _ => unreachable!(),
     }
