@@ -121,11 +121,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .await?;
         eprintln!("{}", response);
 
+        let mut assistant_message= json!({
+            "role": "assistant",
+            "content": response["choices"][0]["message"]["content"],
+        });
+
         let tool_calls = response["choices"][0]["message"]["tool_calls"].as_array();
         if tool_calls.is_none_or(|x| x.len() == 0) {
+            messages.push(assistant_message);
             print_content(&response);
             should_die = true;
         } else {
+            assistant_message["tool_calls"] = json!(tool_calls.unwrap());
+            messages.push(assistant_message);
+            
             for tool_call_value in tool_calls.unwrap() {
                 eprintln!("invoking: {}", tool_call_value);
                 let tool_call = serde_json::from_value::<ToolCall>(tool_call_value.clone())?;
