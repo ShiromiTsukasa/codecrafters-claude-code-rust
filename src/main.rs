@@ -9,6 +9,13 @@ use std::{
     process,
 };
 
+use crate::tool_spec::{
+    FunctionToolSpecificationParameter, FunctionToolSpecificationParameters, JsonType,
+    ToolSpecification,
+};
+
+mod tool_spec;
+
 #[derive(Parser)]
 #[command(author, version, about)]
 struct Args {
@@ -34,20 +41,28 @@ struct ReadFileToolCallArgument {
     file_path: String,
 }
 
-enum ToolCallResult {
-    ReadFileToolCallResult { content: String },
+#[derive(Deserialize)]
+struct WriteFileToolCallArgument {
+    file_path: String,
+    content: String,
 }
 
-impl Serialize for ToolCallResult {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        match self {
-            Self::ReadFileToolCallResult { content } => serializer.serialize_str(content),
-        }
-    }
+enum ToolCallResult {
+    ReadFileToolCallResult { content: String },
+    WriteFileToolCallResult { file_name: String},
 }
+
+// impl Serialize for ToolCallResult {
+//     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+//     where
+//         S: serde::Serializer,
+//     {
+//         match self {
+//             Self::ReadFileToolCallResult { content } => serializer.serialize_str(content),
+//             Self::WriteFileToolCallResult { file_name, file_bytes} => serializer.serialize_str(format!("Written to {file_name} ({file_bytes} bytes)").as_str()),
+//         }
+//     }
+// }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -99,29 +114,67 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 // "model": "anthropic/claude-haiku-4.5",
                 "model": model,
                 "tools": [
-                    {
-                        "type": "function",
-                        "function": {
-                            "name": "read_file",
-                            "description": "Read and return the contents of a file",
-                            "parameters": {
-                                "type": "object",
-                                "properties": {
-                                    "file_path": {
-                                        "type": "string",
-                                        "description": "The path of the file to read",
-                                    }
-                                },
-                                "required": ["file_path"]
-                            },
+                    ToolSpecification::Function {
+                        name: "read_file".to_string(),
+                        description: "Read and return the contents of a file".to_string(),
+                        parameters: FunctionToolSpecificationParameters {
+                            params: vec![
+                                FunctionToolSpecificationParameter {
+                                    name: "file_path".to_string(),
+                                    r#type: JsonType::String,
+                                    description: "The path of the file to read".to_string(),
+                                    required: true,
+                                }
+                            ]
                         }
+                    },
+                    ToolSpecification::Function {
+                        name: "write_file".to_string(),
+                        description: "Write content to a file".to_string(),
+                        parameters: FunctionToolSpecificationParameters { params: vec![
+                            FunctionToolSpecificationParameter {
+                                name: "file_path".to_string(),
+                                description: "The path of the file to write to".to_string(),
+                                r#type: JsonType::String,
+                                required: true,
+                            },
+                            FunctionToolSpecificationParameter {
+                                name: "content".to_string(),
+                                description: "The content to write to the file".to_string(),
+                                r#type: JsonType::String,
+                                required: true,
+                            },
+                        ] }
                     }
+                    // {
+                    //     "type": "function",
+                    //     "function": {
+                    //         "name": "read_file",
+                    //         "description": "Read and return the contents of a file",
+                    //         "parameters": {
+                    //             "type": "object",
+                    //             "properties": {
+                    //                 "file_path": {
+                    //                     "type": "string",
+                    //                     "description": "The path of the file to read",
+                    //                 }
+                    //             },
+                    //             "required": ["file_path"]
+                    //         },
+                    //     }
+                    // },
+                    // {
+                    //     "type": "function",
+                    //     "function": {
+
+                    //     }
+                    // }
                 ]
             }))
             .await?;
         eprintln!("{}", response);
 
-        let mut assistant_message= json!({
+        let mut assistant_message = json!({
             "role": "assistant",
             "content": response["choices"][0]["message"]["content"],
         });
@@ -134,7 +187,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             assistant_message["tool_calls"] = json!(tool_calls.unwrap());
             messages.push(assistant_message);
-            
+
             for tool_call_value in tool_calls.unwrap() {
                 eprintln!("invoking: {}", tool_call_value);
                 let tool_call = serde_json::from_value::<ToolCall>(tool_call_value.clone())?;
@@ -147,6 +200,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             "tool_call_id": tool_call.id,
                             "content": content
                         }));
+                    },
+                    ToolCallResult::WriteFileToolCallResult { file_name } => {
+                        messages.push(json!({
+                            "rool": "tool",
+                            "tool_call_id": tool_call.id,
+                            "content": format!("Written to {file_name}")
+                        }))
                     }
                 }
             }
@@ -172,6 +232,11 @@ fn handle_tool_call(tool_call: &ToolCall) -> Result<ToolCallResult, Box<dyn std:
                 serde_json::from_str::<ReadFileToolCallArgument>(&tool_call.function.arguments)?;
             let content = std::fs::read_to_string(&args.file_path)?;
             return Ok(ToolCallResult::ReadFileToolCallResult { content });
+        }
+        "write_file" => {
+            let args = serde_json::from_str::<WriteFileToolCallArgument>(&tool_call.function.arguments)?;
+            std::fs::write(&args.file_path, &args.content)?;
+            Ok(ToolCallResult::WriteFileToolCallResult { file_name: args.file_path })
         }
         _ => unreachable!(),
     }
