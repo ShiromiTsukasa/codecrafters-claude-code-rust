@@ -148,7 +148,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn print_content(response: &Value) {
-    if let Some(content) = response["choices"][0]["messages"]["content"].as_str() {
+    if let Some(content) = response["choices"][0]["message"]["content"].as_str() {
         println!("{}", content);
     }
 }
